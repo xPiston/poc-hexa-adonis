@@ -1,0 +1,115 @@
+services:
+  # ---------------------------------------------------------------------------
+  # PostgreSQL 16 : la base (adapter sortant LucidBookingRepository)
+  # ---------------------------------------------------------------------------
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: secret
+    ports:
+      - '5437:5432'
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U app']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ---------------------------------------------------------------------------
+  # app : sert l'API REST (adapter entrant HTTP) ET applique migrations + seed
+  # de demonstration au demarrage. Pas d'entrypoint.sh.
+  # ---------------------------------------------------------------------------
+  app:
+    build:
+      context: .
+      dockerfile: docker/adonis/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      TZ: UTC
+      HOST: 0.0.0.0
+      PORT: '3333'
+      LOG_LEVEL: info
+      NODE_ENV: production
+      APP_KEY: jGq2ZcVn8RhPtL4xWdYs6BmKfE3uA9Tv
+      DB_HOST: db
+      DB_PORT: '5432'
+      DB_USER: app
+      DB_PASSWORD: secret
+      DB_DATABASE: app
+      SMTP_HOST: mailpit
+      SMTP_PORT: '1025'
+      BOOKING_BOOTSTRAP_DB: 'true'
+    ports:
+      - '8092:3333'
+
+  # ---------------------------------------------------------------------------
+  # Scheduler : declenche `booking:expire-pending` (adapter entrant CLI). Meme
+  # image que "app", invoquee en mode commande - un coeur, deux adapters.
+  # ---------------------------------------------------------------------------
+  scheduler:
+    build:
+      context: .
+      dockerfile: docker/adonis/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+      app:
+        condition: service_started
+    environment:
+      TZ: UTC
+      # HOST et PORT sont valides au demarrage par start/env.ts, meme pour une
+      # commande qui n'ouvre aucun socket : c'est le meme binaire que l'API.
+      HOST: 0.0.0.0
+      PORT: '3333'
+      LOG_LEVEL: info
+      NODE_ENV: production
+      APP_KEY: jGq2ZcVn8RhPtL4xWdYs6BmKfE3uA9Tv
+      DB_HOST: db
+      DB_PORT: '5432'
+      DB_USER: app
+      DB_PASSWORD: secret
+      DB_DATABASE: app
+      SMTP_HOST: mailpit
+      SMTP_PORT: '1025'
+      # Seul "app" migre et seede : sinon les deux conteneurs se marcheraient
+      # dessus au demarrage.
+      BOOKING_BOOTSTRAP_DB: 'false'
+    # La repetition est geree par la commande elle-meme (--every), pas par un
+    # `while true; sleep` : l'image n'a pas besoin d'un shell pour ca.
+    command: ['node', 'ace', 'booking:expire-pending', '--every=5m']
+
+  # ---------------------------------------------------------------------------
+  # Mailpit : visualise les notifications (adapter sortant MailNotifier)
+  #   Interface web : http://localhost:8029 - SMTP : 1029
+  # ---------------------------------------------------------------------------
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - '1029:1025'
+      - '8029:8025'
+
+  # ---------------------------------------------------------------------------
+  # Frontend : LA MEME SPA React que les versions Symfony, Quarkus et Go
+  # (contrat d'API identique, en snake_case cote JSON).
+  # ---------------------------------------------------------------------------
+  frontend:
+    image: node:22-alpine
+    working_dir: /app
+    depends_on:
+      - app
+    environment:
+      VITE_API_URL: http://localhost:8092/api
+    ports:
+      - '5177:5173'
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    command: sh -c "npm install && npm run dev -- --host"
+
+volumes:
+  db-data:

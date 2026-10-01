@@ -1,0 +1,33 @@
+{
+  "extends": "@adonisjs/tsconfig/tsconfig.app.json",
+  "compilerOptions": {
+    "rootDir": "./",
+    "outDir": "./build",
+    // Redondant pour TypeScript, qui resout deja `#domain/...` via le champ
+    // `imports` du package.json. Indispensable en revanche pour
+    // dependency-cruiser : sans ces chemins, il ne resout pas les imports par
+    // sous-chemin de Node, toutes les dependances entre couches remontent en
+    // "unknown", et `npm run test:arch` annonce zero violation sur une
+    // architecture qu'il n'a pas lue. Verifie : en les retirant, l'ajout d'un
+    // `import { inject } from '@adonisjs/core'` dans un use case passe inapercu.
+    "paths": {
+      "#domain/*": ["./app/domain/*", "./app/domain/*.js"],
+      "#application/*": ["./app/application/*", "./app/application/*.js"],
+      "#infrastructure/*": ["./app/infrastructure/*", "./app/infrastructure/*.js"],
+      "#ui/*": ["./app/ui/*", "./app/ui/*.js"],
+      "#models/*": ["./app/models/*", "./app/models/*.js"],
+      "#exceptions/*": ["./app/exceptions/*", "./app/exceptions/*.js"],
+      "#middleware/*": ["./app/middleware/*", "./app/middleware/*.js"],
+      "#providers/*": ["./providers/*", "./providers/*.js"],
+      "#database/*": ["./database/*", "./database/*.js"],
+      "#start/*": ["./start/*", "./start/*.js"],
+      "#config/*": ["./config/*", "./config/*.js"],
+      "#tests/*": ["./tests/*", "./tests/*.js"]
+    }
+  },
+  // Le dossier `frontend` est un projet Vite separe, avec son propre tsconfig
+  // et ses propres dependances (React, JSX). Il ne fait pas partie de la
+  // compilation du backend - c'est le MEME frontend que les versions Symfony,
+  // Quarkus et Go, pose ici tel quel.
+  "exclude": ["node_modules", "build", "frontend"]
+}
